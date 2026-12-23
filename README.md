@@ -27,7 +27,7 @@ You can migrate from RevenueCat to StoreKit 2 (or vice versa) by changing a sing
 - **Backend-ready** — `appAccountToken` plumbing + signed JWS payload for server-side verification
 - **Analytics events** — Track purchase funnel with custom or built-in analytics
 - **Swift 6 compliant** — Strict concurrency with Sendable types
-- **Full test coverage** — Comprehensive mocks for testing
+- **Tested** — Swift Testing suite in `Tests/`; its mocks are internal to the test target
 
 ---
 
@@ -97,7 +97,8 @@ import ARCPurchasingRevenueCat
 
 let config = PurchaseConfiguration(entitlementIdentifiers: ["premium"])
 
-let provider = RevenueCatProviderFactory.make(apiKey: "your_revenuecat_api_key")
+// Read the key from xcconfig or build configuration; never hardcode it
+let provider = RevenueCatProviderFactory.make(apiKey: revenueCatAPIKey)
 
 try await ARCPurchaseManager.shared.configure(with: config, provider: provider)
 ```
@@ -202,7 +203,7 @@ Build a custom theme by constructing `PaywallTheme` directly and passing any `Co
 
 #### Xcode Previews and Demo Apps
 
-Pass `previewProducts` to render the paywall without a RevenueCat connection:
+Pass `previewProducts` to render the paywall without a store connection:
 
 ```swift
 ARCPaywallView(
@@ -277,10 +278,9 @@ final class FirebasePurchaseAnalytics: PurchaseAnalytics {
 }
 
 // Use custom analytics
-try await ARCPurchaseManager.shared.configure(
-    with: config,
-    analytics: FirebasePurchaseAnalytics()
-)
+try await ARCPurchaseManager.shared.configure(with: config,
+                                              provider: provider,
+                                              analytics: FirebasePurchaseAnalytics())
 ```
 
 ---
@@ -332,12 +332,15 @@ The main entry point for all purchase operations.
 
 | Method | Description |
 |--------|-------------|
-| `configure(with:analytics:)` | Initialize with configuration |
+| `configure(with:provider:analytics:)` | Initialize with configuration, provider and optional analytics |
 | `fetchProducts(for:)` | Fetch products by identifiers |
 | `fetchOfferings()` | Fetch all offerings |
 | `purchase(_:)` | Purchase a product |
+| `syncPurchases()` | Sync purchases made outside the app |
 | `restorePurchases()` | Restore previous purchases |
 | `hasEntitlement(_:)` | Check for specific entitlement |
+| `track(_:)` | Send a `PurchaseEvent` to the configured analytics |
+| `refreshState()` | Reload entitlements and subscription status |
 | `identify(userID:)` | Identify the current user |
 | `logOut()` | Log out current user |
 
@@ -349,6 +352,7 @@ Represents the outcome of a purchase operation:
 - `.cancelled` - User cancelled
 - `.pending` - Awaiting approval
 - `.requiresAction(String)` - Action needed
+- `.restored` - Purchases restored
 - `.unknown` - Unknown result
 
 ### PurchaseError
@@ -356,18 +360,23 @@ Represents the outcome of a purchase operation:
 Domain errors for purchase operations:
 
 - `.notConfigured` - Provider not configured
-- `.invalidAPIKey` - Invalid API key
+- `.invalidConfiguration(String)` - Invalid configuration
 - `.productNotFound(String)` - Product not found
+- `.fetchProductsFailed(String)` - Product fetch failed
 - `.purchaseFailed(String)` - Purchase failed
 - `.userCancelled` - User cancelled
+- `.paymentPending` - Payment awaiting approval
+- `.purchaseNotAllowed` - Purchases not allowed on this device
+- `.entitlementVerificationFailed(String)` - Entitlement verification failed
 - `.networkError(String)` - Network error
 - `.timeout` - Request timeout
+- `.unknown(String)` - Unknown error
 
 ---
 
 ## Testing
 
-The package includes comprehensive mocks for testing:
+The package's own suite uses mocks in `Tests/ARCPurchasingTests/Mocks/`. They are internal to the test target and not shipped in any product: apps mock their own purchasing seam, or write a test double that conforms to `PurchaseProviding`. Example from the package's suite:
 
 ```swift
 import Testing
@@ -396,8 +405,8 @@ struct PurchaseTests {
 
 ### Configuration
 
-- **Configure early**: Call `ARCPurchaseManager.shared.configure(with:)` in `App.init`, before any view appears.
-- **Separate API keys by environment**: Use xcconfig files or build configurations to inject the RevenueCat API key. Never hardcode it in source.
+- **Configure early**: Call `ARCPurchaseManager.shared.configure(with:provider:)` in `App.init`, before any view appears.
+- **Separate API keys by environment** (RevenueCat provider): Use xcconfig files or build configurations to inject the RevenueCat API key. Never hardcode it in source.
 - **Debug logging**: Enable `debugLoggingEnabled` only in DEBUG builds — it logs sensitive purchase data.
 
 ```swift
@@ -405,10 +414,9 @@ struct PurchaseTests {
 struct MyApp: App {
     init() {
         Task {
-            let config = PurchaseConfiguration(
-                apiKey: Bundle.main.infoDictionary?["RC_API_KEY"] as? String ?? ""
-            )
-            try await ARCPurchaseManager.shared.configure(with: config)
+            let config = PurchaseConfiguration(entitlementIdentifiers: ["premium"])
+            let provider = StoreKit2ProviderFactory.make(productIDs: ["com.app.premium_monthly"])
+            try await ARCPurchaseManager.shared.configure(with: config, provider: provider)
         }
     }
 }
@@ -421,7 +429,7 @@ struct MyApp: App {
 
 ### Error Handling
 
-- **Handle all `PurchaseResult` cases**: `.success`, `.cancelled`, `.pending`, `.requiresAction`, and `.unknown`.
+- **Handle all `PurchaseResult` cases**: `.success`, `.cancelled`, `.pending`, `.requiresAction`, `.restored`, and `.unknown`.
 - Show user-friendly messages for `PurchaseError` — use the built-in `localizedDescription` and `recoverySuggestion`.
 - Track purchase failures via `PurchaseAnalytics` to identify systemic issues.
 
@@ -436,7 +444,7 @@ struct MyApp: App {
 
 - API keys belong in xcconfig, not source code.
 - Validate entitlements server-side for high-value content.
-- Do not cache entitlement state locally beyond the session — always call `hasEntitlement(_:)` which reflects the live RevenueCat state.
+- Do not cache entitlement state locally beyond the session — always call `hasEntitlement(_:)` which reflects the live state of the configured provider.
 
 ---
 
@@ -447,18 +455,18 @@ Use this checklist before submitting a new app or adding IAP to an existing one.
 ### Pre-Development
 - [ ] App Store Connect products created (subscriptions, consumables, or non-consumables)
 - [ ] Products in "Ready to Submit" state in App Store Connect
-- [ ] RevenueCat project configured with entitlements and offerings
+- [ ] RevenueCat project configured with entitlements and offerings (RevenueCat provider only)
 - [ ] Entitlement identifier agreed upon and documented
 
 ### Implementation
 - [ ] `ARCPurchaseManager.configure()` called in `App.init` before any view appears
-- [ ] RevenueCat API key stored in xcconfig (not hardcoded)
+- [ ] RevenueCat API key stored in xcconfig, not hardcoded (RevenueCat provider only)
 - [ ] All `PurchaseResult` cases handled in the purchase flow
 - [ ] Restore Purchases accessible from paywall and/or Settings
 - [ ] Loading state shown while `isPurchasing == true`
 - [ ] Error messages user-friendly (use `PurchaseError.recoverySuggestion`)
 - [ ] `PurchaseAnalytics` implementation wired to your analytics provider
-- [ ] Unit tests written using `MockPurchaseProvider`
+- [ ] Unit tests written against the app's own purchasing seam (`MockPurchaseProvider` is internal to this package's tests)
 
 ### Pre-Launch
 - [ ] Full purchase flow tested in sandbox on device (not just simulator)
@@ -471,7 +479,7 @@ Use this checklist before submitting a new app or adding IAP to an existing one.
 - [ ] Localized pricing reviewed for key markets (US, EU, JP, BR, IN)
 
 ### Post-Launch
-- [ ] RevenueCat Dashboard monitored for first 7 days post-launch
+- [ ] RevenueCat Dashboard monitored for first 7 days post-launch (RevenueCat provider only)
 - [ ] Trial-to-paid conversion baseline measured
 - [ ] Churn rate monitored weekly
 - [ ] First A/B test for pricing or paywall copy planned

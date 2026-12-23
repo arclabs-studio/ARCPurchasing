@@ -4,12 +4,12 @@ In-App Purchase management for ARC Labs Studio apps.
 
 ## Overview
 
-ARCPurchasing provides a unified, protocol-based interface for managing in-app purchases. Built on RevenueCat with a clean abstraction layer, it enables consistent purchase handling across all ARC Labs applications.
+ARCPurchasing provides a unified, protocol-based interface for managing in-app purchases. It ships two providers behind the same API: StoreKit 2 in this module, and RevenueCat in the `ARCPurchasingRevenueCat` product. Each app chooses one.
 
 ### Key Features
 
 - **Protocol-based abstraction** for testability and future provider support
-- **RevenueCat integration** with full feature support
+- **Two providers**: native StoreKit 2, or RevenueCat via `ARCPurchasingRevenueCat`
 - **Analytics events** for tracking purchase funnels
 - **Swift 6 compliant** with strict concurrency
 - **SwiftUI ready** via `@Observable`
@@ -21,12 +21,10 @@ Configure the purchase manager on app launch:
 ```swift
 import ARCPurchasing
 
-let config = PurchaseConfiguration(
-    apiKey: "your_revenuecat_api_key",
-    entitlementIdentifiers: ["premium"]
-)
+let config = PurchaseConfiguration(entitlementIdentifiers: ["premium"])
+let provider = StoreKit2ProviderFactory.make(productIDs: ["com.app.premium_monthly"])
 
-try await ARCPurchaseManager.shared.configure(with: config)
+try await ARCPurchaseManager.shared.configure(with: config, provider: provider)
 ```
 
 ## Topics
@@ -73,4 +71,5 @@ try await ARCPurchaseManager.shared.configure(with: config)
 
 ### Providers
 
-- ``RevenueCatProvider``
+- ``StoreKit2ProviderFactory``
+- ``StoreKit2Provider``
