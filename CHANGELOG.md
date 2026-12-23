@@ -5,6 +5,12 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Documentation
+
+- **README and DocC match the API.** Configuration examples call `configure(with:provider:)` with a provider factory instead of the `PurchaseConfiguration(apiKey:)` initializer that does not exist. The README lists the real `PurchaseError` cases, the `.restored` result, and the `syncPurchases()`, `track(_:)` and `refreshState()` methods. The test mocks are described as internal to the test target. RevenueCat-only steps are marked, and the DocC landing page lists the StoreKit 2 provider instead of `RevenueCatProvider`, which lives in another module.
+
 ## [1.1.0] - 2026-11-06
 
 ### Changed

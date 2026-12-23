@@ -10,9 +10,9 @@ This guide walks you through the essential steps to set up and use ARCPurchasing
 
 Before you begin, ensure you have:
 
-1. A RevenueCat account with your app configured
-2. Your RevenueCat API key
-3. Products configured in App Store Connect and RevenueCat
+1. Products configured in App Store Connect
+2. A chosen provider: StoreKit 2 (in the core `ARCPurchasing` product) or RevenueCat (in `ARCPurchasingRevenueCat`)
+3. With the RevenueCat provider: a RevenueCat project with your app configured, and its API key
 
 ## Installation
 
@@ -23,6 +23,8 @@ dependencies: [
     .package(url: "https://github.com/arclabs-studio/ARCPurchasing", from: "1.0.0")
 ]
 ```
+
+Link `ARCPurchasing`. Add `ARCPurchasingRevenueCat` only for the RevenueCat provider.
 
 ## Configuration
 
@@ -48,12 +50,16 @@ struct MyApp: App {
     }
 
     private func configurePurchasing() async throws {
-        let config = PurchaseConfiguration(
-            apiKey: "your_revenuecat_api_key",
-            entitlementIdentifiers: ["premium", "pro"]
-        )
+        let config = PurchaseConfiguration(entitlementIdentifiers: ["premium", "pro"])
 
-        try await ARCPurchaseManager.shared.configure(with: config)
+        // StoreKit 2 provider
+        let provider = StoreKit2ProviderFactory.make(
+            productIDs: ["com.myapp.premium.monthly", "com.myapp.premium.yearly"]
+        )
+        // RevenueCat provider (import ARCPurchasingRevenueCat); read the key from configuration, never hardcode it
+        // let provider = RevenueCatProviderFactory.make(apiKey: revenueCatAPIKey)
+
+        try await ARCPurchaseManager.shared.configure(with: config, provider: provider)
     }
 }
 ```
@@ -111,6 +117,10 @@ func purchase(_ product: PurchaseProduct) async {
         case .requiresAction(let message):
             // Payment method needs update
             showActionRequired(message)
+
+        case .restored:
+            // Not returned by purchase(_:); restores go through restorePurchases()
+            break
 
         case .unknown:
             // Handle unknown state
@@ -179,4 +189,4 @@ struct PaywallView: View {
 
 - Learn about custom analytics integration
 - Explore the full API reference
-- Review testing strategies with mock providers
+- Test with your own `PurchaseProviding` test double; the package ships no mocks
